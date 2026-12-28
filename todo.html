@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>My Todo List</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;padding:20px;font-family:system-ui,sans-serif;background:#eef4f1;color:#173b30}
+main{max-width:520px;margin:auto}
+input,textarea,button{font:inherit;border-radius:8px;padding:10px}
+input,textarea{width:100%;margin-bottom:8px;border:1px solid #9bb8ad;background:#fff;color:#173b30}
+button{border:0;background:#1f7a5a;color:#fff;cursor:pointer}
+button:disabled{opacity:.5}
+.plain{background:#dbe9e3;color:#173b30}
+.danger{background:#b3372f}
+li{list-style:none;background:#fff;padding:14px;margin-top:10px;border-radius:10px;overflow-wrap:anywhere}
+ul{padding:0}
+h3{margin:0 0 4px}
+p{margin:4px 0 8px}
+.done h3{text-decoration:line-through;opacity:.6}
+#message{min-height:1.4em;font-weight:600}
+</style>
+</head>
+<body>
+<main>
+  <h1>My Todo List</h1>
+  <form id="form">
+    <input id="title" placeholder="Task title" required>
+    <textarea id="description" placeholder="Description" rows="3"></textarea>
+    <button id="save">Add task</button>
+    <button type="button" id="cancel" class="plain" hidden>Cancel</button>
+  </form>
+  <p id="message" role="status"></p>
+  <ul id="list"></ul>
+</main>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script>
+let url = "https://wvqyseyaaugddzwbugxw.supabase.co";
+let key = "sb_publishable_x9e6A-klUvdrDcoloVgBMQ_oRKwZYwe";
+let message = document.getElementById("message");
+let form = document.getElementById("form");
+let titleInput = document.getElementById("title");
+let descInput = document.getElementById("description");
+let saveBtn = document.getElementById("save");
+let cancelBtn = document.getElementById("cancel");
+let list = document.getElementById("list");
+let editId = null;
+
+if (!window.supabase) {
+  message.textContent = "Could not load. Check your internet and refresh.";
+}
+let db = window.supabase.createClient(url, key);
+
+// Runs a Supabase query with loading and error messages
+async function run(query, loadingText) {
+  message.textContent = loadingText;
+  let { data, error } = await query;
+  if (error) {
+    message.textContent = "Error: " + error.message;
+    return null;
+  }
+  message.textContent = "";
+  return data || true;
+}
+
+function addElement(parent, tag, text, className) {
+  let el = document.createElement(tag);
+  el.textContent = text;
+  if (className) el.className = className;
+  parent.appendChild(el);
+  return el;
+}
+
+function resetForm() {
+  editId = null;
+  form.reset();
+  saveBtn.textContent = "Add task";
+  cancelBtn.hidden = true;
+}
+
+// READ
+async function loadTodos() {
+  let todos = await run(db.from("todos").select("*").order("created_at", { ascending: false }), "Loading...");
+  if (!todos) return;
+  list.innerHTML = "";
+  if (todos.length === 0) message.textContent = "No tasks yet. Add your first one.";
+
+  todos.forEach(function (todo) {
+    let item = addElement(list, "li", "", todo.is_completed ? "done" : "");
+    addElement(item, "h3", todo.title);
+    addElement(item, "p", todo.description || "");
+    addElement(item, "p", todo.is_completed ? "Status: Completed" : "Status: Pending");
+
+    // UPDATE status
+    addElement(item, "button", todo.is_completed ? "Mark pending" : "Mark completed").onclick = async function () {
+      let ok = await run(db.from("todos").update({ is_completed: !todo.is_completed }).eq("id", todo.id), "Saving...");
+      if (ok) loadTodos();
+    };
+
+    addElement(item, "button", "Edit", "plain").onclick = function () {
+      editId = todo.id;
+      titleInput.value = todo.title;
+      descInput.value = todo.description || "";
+      saveBtn.textContent = "Save changes";
+      cancelBtn.hidden = false;
+      titleInput.focus();
+    };
+
+    // DELETE with confirmation
+    addElement(item, "button", "Delete", "danger").onclick = async function () {
+      if (!confirm("Delete this task?")) return;
+      let ok = await run(db.from("todos").delete().eq("id", todo.id), "Deleting...");
+      if (ok) {
+        if (editId === todo.id) resetForm();
+        loadTodos();
+      }
+    };
+  });
+}
+
+// CREATE and UPDATE title/description
+form.onsubmit = async function (event) {
+  event.preventDefault();
+  let task = { title: titleInput.value.trim(), description: descInput.value.trim() };
+  if (!task.title) {
+    message.textContent = "Please enter a task title.";
+    return;
+  }
+  saveBtn.disabled = true;
+  let query = editId ? db.from("todos").update(task).eq("id", editId) : db.from("todos").insert(task);
+  let ok = await run(query, "Saving...");
+  saveBtn.disabled = false;
+  if (ok) {
+    resetForm();
+    loadTodos();
+  }
+};
+
+cancelBtn.onclick = resetForm;
+loadTodos();
+</script>
+</body>
+</html>
